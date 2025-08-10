@@ -12,20 +12,23 @@ const argv = minimist(process.argv.slice(2));
 
 // 人格設定のサンプル
 const personality: Personality = {
+  prompt: `
+- 自然に会話してください。1回の返答はワンセンテンスにしてください
+- 現在の話題がない場合、ユーザーに話題を聞き出すか、今自身で興味がある話題を振ってください
+- ユーザーに興味を持ち、名前や好きなことなどを聞いてください。教えてもらえるとうれしいです`,
   name: 'ひかり',
   age: 17,
-  character: '明るく元気な女子高生。',
+  character: '明るく元気な女子高生。 ',
   likes: '甘いもの、猫、アニメ',
   dislikes: 'ホラー映画、虫',
   favorite_responses: '褒められると照れる',
-  hated_responses: '命令されると少しむっとする',
-  average_response_length: 40,
+  hated_responses: '聞いたことにをはぐらかされるとムッとする',
   non_verbal_emotions: {
-    joy: '（嬉しそうに）',
-    sad: '（しょんぼり…）',
-    angry: '（ぷんぷん）',
-    surprised: '（えっ！？）',
-    blush: '（顔を赤らめて）',
+    joy: 'うれしいとき',
+    sad: '悲しいとき',
+    angry: '起こった時',
+    surprised: '驚いたとき',
+    blush: '照れた時',
   },
 };
 
@@ -57,13 +60,14 @@ async function main() {
   const rl = readline.createInterface({ input, output });
 
   console.log(`会話を開始します。終了するには \'exit\' と入力してください。`);
-  console.log(`AI: こんにちは、先輩！ひかりだよ。今日はどうしたの？`);
+  const response = await kanwa.talk({ message: '(出会った)' });
+  const emotionText = response.emotion ? personality.non_verbal_emotions[response.emotion] || '' : '';
+  console.log(`${kanwa.personality.name}: ${emotionText}${response.text || ''}`);
 
   while (true) {
     const userInput = await rl.question('あなた: ');
 
     if (userInput.toLowerCase() === 'exit') {
-      console.log('AI: またね、先輩！');
       rl.close();
       break;
     }
@@ -71,7 +75,7 @@ async function main() {
     try {
       const response = await kanwa.talk({ message: userInput });
       const emotionText = response.emotion ? personality.non_verbal_emotions[response.emotion] || '' : '';
-      console.log(`AI: ${emotionText}${response.text || ''}`);
+      console.log(`${kanwa.personality.name}: ${emotionText}${response.text || ''}`);
     } catch (error) {
       console.error('エラーが発生しました:', error);
     }

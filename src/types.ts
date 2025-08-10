@@ -38,6 +38,10 @@ export type NonVerbalEmotions = {
  */
 export interface Personality {
   /**
+   * @description システムプロンプト
+   */
+  prompt: string;
+  /**
    * @description AIの名前
    */
   name: string;
@@ -66,10 +70,6 @@ export interface Personality {
    * @description AIが会話で嫌う受け答えの傾向（自由記述）
    */
   hated_responses: string;
-  /**
-   * @description 1回の返答における平均的な文字数
-   */
-  average_response_length: number;
   /**
    * @description AIがノンバーバルに表現できる感情の種類
    */
@@ -144,7 +144,7 @@ export interface UserInput {
   /**
    * @description ユーザーからのテキストメッセージ
    */
-  message: string;
+  message?: string;
   /**
    * @description ユーザーから任意で送信されるメディアファイル
    */
