@@ -1,0 +1,28 @@
+{
+  "name": "kanwa",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "jest"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/minimist": "^1.2.5",
+    "dotenv": "^17.2.1",
+    "eslint": "^9.33.0",
+    "jest": "^30.0.5",
+    "minimist": "^1.2.8",
+    "prettier": "^3.6.2",
+    "ts-jest": "^29.4.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.2"
+  }
+}
