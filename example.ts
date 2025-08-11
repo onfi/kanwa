@@ -24,11 +24,12 @@ const personality: Personality = {
   favorite_responses: '褒められると照れる',
   hated_responses: '聞いたことにをはぐらかされるとムッとする',
   non_verbal_emotions: {
-    joy: 'うれしいとき',
-    sad: '悲しいとき',
-    angry: '起こった時',
-    surprised: '驚いたとき',
-    blush: '照れた時',
+    nothing: '',
+    joy: 'うれしい',
+    sad: '悲しい',
+    angry: '起こった',
+    surprised: '驚いた',
+    blush: '照れた',
   },
 };
 
@@ -62,7 +63,7 @@ async function main() {
   console.log(`会話を開始します。終了するには \'exit\' と入力してください。`);
   const response = await kanwa.talk({ message: '(出会った)' });
   const emotionText = response.emotion ? personality.non_verbal_emotions[response.emotion] || '' : '';
-  console.log(`${kanwa.personality.name}: ${emotionText}${response.text || ''}`);
+  console.log(`${kanwa.personality.name}: ${response.text || ''}`);
 
   while (true) {
     const userInput = await rl.question('あなた: ');
@@ -75,7 +76,7 @@ async function main() {
     try {
       const response = await kanwa.talk({ message: userInput });
       const emotionText = response.emotion ? personality.non_verbal_emotions[response.emotion] || '' : '';
-      console.log(`${kanwa.personality.name}: ${emotionText}${response.text || ''}`);
+      console.log(`${kanwa.personality.name}${emotionText ? '(' + emotionText + ')' : ''}: ${response.text || ''}`);
     } catch (error) {
       console.error('エラーが発生しました:', error);
     }

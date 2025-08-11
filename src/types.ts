@@ -99,9 +99,9 @@ export interface LongTermMemory {
    */
   knowledge: string;
   /**
-   * @description ユーザーに対するAIの好感度。会話の内容によって変動する。
+   * @description ユーザーに対するAIの印象
    */
-  favorability: number;
+  impression: string;
 }
 
 /**
@@ -191,9 +191,9 @@ export interface ApiResponse {
    */
   knowledge: string;
   /**
-   * @description この応答によって更新された、ユーザーに対する好感度
+   * @description この応答によって更新された、ユーザーに対する長期的な印象
    */
-  favorability: number;
+  impression: string;
 }
 
 /**

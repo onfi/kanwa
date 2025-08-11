@@ -12,7 +12,8 @@ const testOptions: KanwaOptions = {
     dislikes: '',
     favorite_responses: '',
     hated_responses: '',
-    average_response_length: 10,
+    
+    
     non_verbal_emotions: {},
   },
 };

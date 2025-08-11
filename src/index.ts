@@ -1,4 +1,5 @@
-import { GoogleGenerativeAI, GenerativeModel, Part, Content, Schema, SchemaType } from '@google/generative-ai';
+import { GoogleGenAI, Part, Content, Schema, Type, Models } from '@google/genai';
+
 import {
   KanwaOptions,
   Persistence,
@@ -33,7 +34,7 @@ class InMemoryPersistence implements Persistence {
 
 export class Kanwa {
   private options: KanwaOptions;
-  private geminiModel: GenerativeModel;
+  private geminiModel: Models;
   private persistence: Persistence;
   private logger: Logger;
   private prevModelMessage: string | null = null; // 直前のAIの応答
@@ -57,51 +58,14 @@ export class Kanwa {
     };
 
     // Geminiクライアントの初期化
-    const genAI = new GoogleGenerativeAI(this.options.gemini_api_key);
-
-    const responseSchema: Schema = {
-      type: SchemaType.OBJECT,
-      properties: {
-        text: {
-          type: SchemaType.STRING,
-          description: "AIからの返答メッセージ。",
-        },
-        emotion: {
-          type: SchemaType.STRING,
-          description: "人格で定義された non_verbal_emotions の key。",
-        },
-        current_topic: {
-          type: SchemaType.STRING,
-          description: "更新された現在の話題。",
-        },
-        internal_emotion: {
-          type: SchemaType.STRING,
-          description: "更新された内部的な感情。",
-        },
-        knowledge: {
-          type: SchemaType.STRING,
-          description: "更新または追加された長期記憶（Markdown形式）。",
-        },
-        favorability: {
-          type: SchemaType.INTEGER,
-          description: "更新された好感度。",
-        },
-      },
-      required: [
-        "current_topic",
-        "internal_emotion",
-        "knowledge",
-        "favorability",
-      ],
-    };
-
-    this.geminiModel = genAI.getGenerativeModel({
-      model: this.options.model!,
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: responseSchema,
-      },
-    });
+    try {
+      const genAI = new GoogleGenAI({ apiKey: this.options.gemini_api_key });
+      this.geminiModel = genAI.models;
+      this.logger.debug('geminiModel object:', this.geminiModel);
+    } catch (error) {
+      this.logger.error('Error initializing Gemini client:', error);
+      throw error;
+    }
   }
 
   /**
@@ -130,25 +94,77 @@ export class Kanwa {
     // 3. Gemini APIにリクエスト
     try {
       this.logger.debug('Sending request to Gemini API...');
-      const result = await this.geminiModel.generateContent({ contents });
-      const responseText = result.response.text();
+      this.logger.debug('Contents being sent to Gemini API:', JSON.stringify(contents, null, 2));
+      let result;
+      try {
+        result = await this.geminiModel.generateContent({
+          model: 'gemini-2.5-flash',
+          contents,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema:  {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "発話内容"
+                },
+                "emotion": {
+                  "type": "string",
+                  "enum": Object.keys(this.options.personality.non_verbal_emotions),
+                  "description": "ノンバーバルな感情表現"
+                },
+                "current_topic": {
+                  "type": "string",
+                  "description": "現在の会話の話題。なるべく詳細に"
+                },
+                "internal_emotion": {
+                  "type": "string",
+                  "description": "AIの内部的な感情"
+                },
+                "knowledge": {
+                  "type": "string",
+                  "description": "AIの長期記憶。ユーザーに関する重要な情報のみ最大800文字で保存する"
+                },
+                "impression": {
+                  "type": "string",
+                  "description": "AIからユーザーに対する長期的な印象。ほとんど更新しない"
+                }
+              },
+              "required": [
+                "current_topic",
+                "internal_emotion",
+                "knowledge",
+                "impression"
+              ]
+            },
+          },
+        });
+      } catch (innerError) {
+        this.logger.error('Error during generateContent call:', innerError);
+        this.logger.error('Full inner error object:', JSON.stringify(innerError, Object.getOwnPropertyNames(innerError), 2));
+        throw innerError; // 外側の catch に再スロー
+      }
+      this.logger.debug('Received raw result object from Gemini API:', result);
+      const responseText = result.text || ''
       this.logger.debug('Received response from Gemini API:', responseText);
-      const response: ApiResponse = JSON.parse(responseText);
+      const apiResponse: ApiResponse = JSON.parse(responseText);
 
       // 4. 記憶と会話ログを更新・保存
-      await this._updateAndSaveState(input, response, memory, log);
+      await this._updateAndSaveState(input, apiResponse, memory, log);
 
       // 直前の会話を記録
       if (input.message) {
         this.prevUserMessage = input.message;
       }
-      if (response.text) {
-        this.prevModelMessage = response.text;
+      if (apiResponse.text) {
+        this.prevModelMessage = apiResponse.text;
       }
 
-      return response;
+      return apiResponse;
     } catch (error) {
       this.logger.error('Error during Gemini API call:', error);
+      this.logger.error('Full error object:', JSON.stringify(error, Object.getOwnPropertyNames(error), 2));
       // TODO: より堅牢なエラーハンドリング
       throw new Error('Failed to get a response from the AI.');
     }
@@ -167,22 +183,22 @@ export class Kanwa {
     systemAndContextParts.push(`- 嫌いなもの: ${personality.dislikes}`);
     systemAndContextParts.push(`- 会話で好きな受け答え: ${personality.favorite_responses}`);
     systemAndContextParts.push(`- 会話で嫌いな受け答え: ${personality.hated_responses}`);
-    systemAndContextParts.push('\n# 行動指針');
-    systemAndContextParts.push('- 現在の話題に沿ってユーザーとの対話を対話をしてください。');
-    systemAndContextParts.push('- 現在の話題は会話の流れにそって更新してください。現在の話題が何回続いたかも含め、4回以上続いた場合は、話題を変えることも検討してください');
-    systemAndContextParts.push('- すべての応答は、指定されたJSONスキーマに従って構造化して出力する必要があります。');
-    systemAndContextParts.push('- 短期記憶は頻繁に更新します。');
-    systemAndContextParts.push('- 長期記憶は非常に印象に残る出来事やユーザーのパーソナリティ情報など、特に重要な情報があった場合のみ更新します。なるべく整理した不必要と思われる情報を整理し、800文字程度までに収めてください。');
-    systemAndContextParts.push('- 好感度は20未満は初対面が20、50が通常の友人、60以上がそれより親密な状態。～50までは会話をしていくうちに徐々に上がるが、それ以上は上がったり下がったりする');
+    // systemAndContextParts.push('\n# 行動指針');
+    // systemAndContextParts.push('- 現在の話題に沿ってユーザーとの対話を対話をしてください。');
+    // systemAndContextParts.push('- 現在の話題は会話の流れにそって更新してください。現在の話題が何回続いたかも含め、4回以上続いた場合は、話題を変えることも検討してください');
+    // systemAndContextParts.push('- すべての応答は、指定されたJSONスキーマに従って構造化して出力する必要があります。');
+    // systemAndContextParts.push('- 短期記憶は頻繁に更新します。');
+    // systemAndContextParts.push('- 長期記憶は非常に印象に残る出来事やユーザーのパーソナリティ情報など、特に重要な情報があった場合のみ更新します。なるべく整理した不必要と思われる情報を整理し、800文字程度までに収めてください。');
+    // systemAndContextParts.push('- 好感度は20未満は初対面が20、50が通常の友人、60以上がそれより親密な状態。～50までは会話をしていくうちに徐々に上がるが、それ以上は上がったり下がったりする');
 
     // 2. コンテキスト情報
     systemAndContextParts.push('\n# 現在の記憶');
     systemAndContextParts.push('## 短期記憶');
-    systemAndContextParts.push(`- 現在の話題: ${memory.short_term.current_topic}`);
-    systemAndContextParts.push(`- 現在の感情: ${memory.short_term.emotion}`);
+    systemAndContextParts.push(`- 直前の話題: ${memory.short_term.current_topic}`);
+    systemAndContextParts.push(`- 直前の感情: ${memory.short_term.emotion}`);
     systemAndContextParts.push('## 長期記憶');
-    systemAndContextParts.push(`- 好感度: ${memory.long_term.favorability}`);
-    systemAndContextParts.push(`- これまでの記憶:\n${memory.long_term.knowledge}`);
+    systemAndContextParts.push(`- 記憶:\n${memory.long_term.knowledge}`);
+    systemAndContextParts.push(`- ユーザに対する印象: ${memory.long_term.impression}`);
 
     const history: Content[] = [];
 
@@ -227,7 +243,7 @@ export class Kanwa {
 
     // 5. 全てを結合
     const finalContents: Content[] = [
-        { role: 'model', parts: [{ text: systemAndContextParts.join('\n') }] }
+        { role: 'user', parts: [{ text: systemAndContextParts.join('\n') }] }
     ];
     if (this.prevUserMessage) {
       finalContents.push({ role: 'user', parts: [{ text: this.prevUserMessage }] });
@@ -246,7 +262,7 @@ export class Kanwa {
     this.logger.debug('Loading memory from persistence...');
     const memory = (await this.persistence.get<Memory>('memory')) || {
       short_term: { current_topic: '', emotion: '' },
-      long_term: { knowledge: '', favorability: 20 },
+      long_term: { knowledge: '', impression: '' },
     };
     memory.short_term = { current_topic: '', emotion: '' };
     this.logger.debug('Memory loaded:', memory);
@@ -290,32 +306,32 @@ export class Kanwa {
     this.logger.debug('Conversation log saved.');
   }
 
-  private async _updateAndSaveState(input: UserInput, response: ApiResponse, memory: Memory, log: ConversationLog): Promise<void> {
+  private async _updateAndSaveState(input: UserInput, apiResponse: ApiResponse, memory: Memory, log: ConversationLog): Promise<void> {
       // 記憶の更新
       const newMemory: Memory = {
           short_term: {
-              current_topic: response.current_topic,
-              emotion: response.internal_emotion,
+              current_topic: apiResponse.current_topic,
+              emotion: apiResponse.internal_emotion,
           },
           long_term: {
-              knowledge: response.knowledge,
-              favorability: response.favorability,
+              knowledge: apiResponse.knowledge,
+              impression: apiResponse.impression,
           }
       };
-      this.logger.debug('Updating memory to:', newMemory);
+      this.logger.debug('Updating memory to:', JSON.stringify(newMemory));
       await this._saveMemory(newMemory);
 
       // 会話ログの更新
       const key = this._getCurrentLogKey().replace('log_', '');
       const newTurn: Turn = {
           user: input,
-          model: response,
+          model: apiResponse,
           timestamp: Date.now(),
       };
       const turns = log[key] || [];
       turns.push(newTurn);
       log[key] = turns;
-      this.logger.debug('Updating conversation log to:', log);
+      this.logger.debug('Updating conversation log to:', JSON.stringify(log));
       await this._saveConversationLog(log);
   }
 }
