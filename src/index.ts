@@ -1,4 +1,4 @@
-import { GoogleGenAI, Part, Content, Schema, Type, Models } from '@google/genai';
+import { GoogleGenAI, Part, Content, Models } from '@google/genai';
 
 import {
   KanwaOptions,
@@ -9,9 +9,6 @@ import {
   ApiResponse,
   Personality,
   Turn,
-  ShortTermMemory,
-  LongTermMemory,
-  MediaFile,
   Logger,
 } from './types';
 
@@ -124,11 +121,11 @@ export class Kanwa {
                 },
                 "knowledge": {
                   "type": "string",
-                  "description": "AIの長期記憶。ユーザーに関する重要な情報のみ最大800文字で保存する"
+                  "description": "AIの長期記憶のknowledge。ユーザーに関する重要な情報のみ最大800文字で保存し、長期記憶のknowledgeを整理しながら引き継ぐ"
                 },
                 "impression": {
                   "type": "string",
-                  "description": "AIからユーザーに対する長期的な印象。ほとんど更新しない"
+                  "description": "AIの長期記憶のimpression。長期記憶のimpressionを参考に、ユーザをMBTIなど性格を分析する"
                 }
               },
               "required": [
@@ -151,7 +148,9 @@ export class Kanwa {
       const apiResponse: ApiResponse = JSON.parse(responseText);
 
       // 4. 記憶と会話ログを更新・保存
-      await this._updateAndSaveState(input, apiResponse, memory, log);
+      if(!input.system) {
+        await this._updateAndSaveState(input, apiResponse, memory, log);
+      }
 
       // 直前の会話を記録
       if (input.message) {
@@ -195,10 +194,10 @@ export class Kanwa {
     systemAndContextParts.push('\n# 現在の記憶');
     systemAndContextParts.push('## 短期記憶');
     systemAndContextParts.push(`- 直前の話題: ${memory.short_term.current_topic}`);
-    systemAndContextParts.push(`- 直前の感情: ${memory.short_term.emotion}`);
+    systemAndContextParts.push(`- 直前の感情: ${memory.short_term.internal_emotion}`);
     systemAndContextParts.push('## 長期記憶');
-    systemAndContextParts.push(`- 記憶:\n${memory.long_term.knowledge}`);
-    systemAndContextParts.push(`- ユーザに対する印象: ${memory.long_term.impression}`);
+    systemAndContextParts.push(`### knowledge\n${memory.long_term.knowledge}\n`);
+    systemAndContextParts.push(`### impression\n${memory.long_term.impression}\n`);
 
     const history: Content[] = [];
 
@@ -261,10 +260,10 @@ export class Kanwa {
   private async _loadMemory(): Promise<Memory> {
     this.logger.debug('Loading memory from persistence...');
     const memory = (await this.persistence.get<Memory>('memory')) || {
-      short_term: { current_topic: '', emotion: '' },
+      short_term: { current_topic: '', internal_emotion: '' },
       long_term: { knowledge: '', impression: '' },
     };
-    memory.short_term = { current_topic: '', emotion: '' };
+    memory.short_term = { current_topic: '', internal_emotion: '' };
     this.logger.debug('Memory loaded:', memory);
     return memory;
   }
@@ -310,8 +309,8 @@ export class Kanwa {
       // 記憶の更新
       const newMemory: Memory = {
           short_term: {
-              current_topic: apiResponse.current_topic,
-              emotion: apiResponse.internal_emotion,
+              current_topic: '',
+              internal_emotion: '',
           },
           long_term: {
               knowledge: apiResponse.knowledge,
@@ -321,17 +320,17 @@ export class Kanwa {
       this.logger.debug('Updating memory to:', JSON.stringify(newMemory));
       await this._saveMemory(newMemory);
 
-      // 会話ログの更新
-      const key = this._getCurrentLogKey().replace('log_', '');
-      const newTurn: Turn = {
-          user: input,
-          model: apiResponse,
-          timestamp: Date.now(),
-      };
-      const turns = log[key] || [];
-      turns.push(newTurn);
-      log[key] = turns;
-      this.logger.debug('Updating conversation log to:', JSON.stringify(log));
-      await this._saveConversationLog(log);
+      // // 会話ログの更新
+      // const key = this._getCurrentLogKey().replace('log_', '');
+      // const newTurn: Turn = {
+      //     user: input,
+      //     model: apiResponse,
+      //     timestamp: Date.now(),
+      // };
+      // const turns = log[key] || [];
+      // turns.push(newTurn);
+      // log[key] = turns;
+      // this.logger.debug('Updating conversation log to:', JSON.stringify(log));
+      // await this._saveConversationLog(log);
   }
 }

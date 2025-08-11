@@ -87,7 +87,7 @@ export interface ShortTermMemory {
   /**
    * @description 現在の会話におけるAIの内部的な感情
    */
-  emotion: string;
+  internal_emotion: string;
 }
 
 /**
@@ -149,6 +149,10 @@ export interface UserInput {
    * @description ユーザーから任意で送信されるメディアファイル
    */
   media_file?: MediaFile;
+  /**
+   * @description システムプロンプトかどうか
+   */
+  system?: boolean;
 }
 
 /**

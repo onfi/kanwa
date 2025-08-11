@@ -28,5 +28,8 @@
   },
   "dependencies": {
     "@google/genai": "^1.13.0"
+  },
+  "overrides": {
+    "uri-js": "npm:uri-js-replace"
   }
 }

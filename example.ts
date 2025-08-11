@@ -1,9 +1,45 @@
 import * as readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { Kanwa } from './src/index';
-import { Personality, KanwaOptions, Logger } from './src/types';
+import { Personality, KanwaOptions, Logger, Persistence } from './src/types';
 import * as dotenv from 'dotenv';
 import minimist = require('minimist'); // minimistをインポート
+
+// デフォルトのインメモリ永続化ストア
+class JsonPersistence implements Persistence {
+  private store = new Map<string, any>();
+  private readonly filePath = 'log.json';
+
+  constructor() {
+    try {
+      const data = require('fs').readFileSync(this.filePath, 'utf8');
+      const jsonData = JSON.parse(data);
+      this.store = new Map(Object.entries(jsonData));
+    } catch (error) {
+      // File doesn't exist or is invalid, create new file
+      require('fs').writeFileSync(this.filePath, '{}', 'utf8');
+    }
+  }
+
+  private saveStore(): void {
+    const jsonData = Object.fromEntries(this.store);
+    require('fs').writeFileSync(this.filePath, JSON.stringify(jsonData, null, 2), 'utf8');
+  }
+
+  async get<T>(key: string): Promise<T | undefined> {
+    return this.store.get(key);
+  }
+
+  async set<T>(key: string, value: T): Promise<void> {
+    this.store.set(key, value);
+    this.saveStore();
+  }
+
+  async delete(key: string): Promise<void> {
+    this.store.delete(key);
+    this.saveStore();
+  }
+}
 
 dotenv.config();
 
@@ -55,13 +91,14 @@ async function main() {
     gemini_api_key: apiKey,
     personality: personality,
     logger: logger, // ロガーを渡す
+    persistence: new JsonPersistence(), // 永続化ストアを指定
   };
 
   const kanwa = new Kanwa(options);
   const rl = readline.createInterface({ input, output });
 
   console.log(`会話を開始します。終了するには \'exit\' と入力してください。`);
-  const response = await kanwa.talk({ message: '(出会った)' });
+  const response = await kanwa.talk({ message: '(出会った)', system: true });
   const emotionText = response.emotion ? personality.non_verbal_emotions[response.emotion] || '' : '';
   console.log(`${kanwa.personality.name}: ${response.text || ''}`);
 
